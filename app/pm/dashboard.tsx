@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation.js";
 import type { GrippClient } from "../../src/grippClient.js";
-import { signedGrippAgencyInvoiceRevenueAmount, signedGrippInvoiceLineRevenueAmount, signedGrippInvoiceRevenueAmount } from "../../src/grippInvoiceRevenue.js";
+import { signedGrippAgencyInvoiceRevenueAmount, signedGrippInvoiceLineRevenueAmount, signedGrippInvoiceRevenueAmount, signedGrippInvoiceRevenueExcludingAdvertisingBudgets } from "../../src/grippInvoiceRevenue.js";
 import { readJsonCache, writeJsonCache } from "../../src/jsonCache.js";
 import { demoStripeCrmRevenue, fetchStripeCrmRevenueForPeriod, unavailableStripeCrmRevenue, type StripeCrmRevenue } from "../../src/stripeRevenue.js";
 import type { JsonValue } from "../../src/types.js";
@@ -190,6 +190,7 @@ type PmDashboardData = {
   employeeBillabilityOverhead: EmployeeBillabilityOverheadRow | null;
   billabilityByMonth: MonthBillability[];
   revenueByMonth: MonthRevenue[];
+  revenueExcludingAdvertisingBudgetsByMonth: MonthRevenue[] | null;
   agencyCostProfitByMonth: MonthRevenueCostProfit[];
   revenuePerBillableHourByMonth: MonthRevenuePerBillableHour[];
   taggedRevenuePerBillableHourByMonth: MonthTaggedRevenuePerBillableHour[];
@@ -363,6 +364,7 @@ export default async function PmDashboard({ searchParams, lite = false }: {
   const employeeBillabilityTotals = buildEmployeeBillabilityTableTotals(dashboard.employeeBillability, employeeBillabilityOverhead);
   const employeeBillabilityDisplayCount = dashboard.employeeBillability.length + (employeeBillabilityOverhead?.employeeCount ?? 0);
   const agencyCostProfitTotals = buildRevenueCostProfitTotals(dashboard.agencyCostProfitByMonth);
+  const costProfitAvailable = dashboard.revenueExcludingAdvertisingBudgetsByMonth !== null;
   // The dashboard-period employee cost already excludes overhead employees.
   const employeeCostExcludingOverhead = dashboard.employeeCost;
   const agencyRevenue = dashboard.agencyRevenueExcludingExternalCosts;
@@ -566,7 +568,7 @@ export default async function PmDashboard({ searchParams, lite = false }: {
             <h2>{revenueView === "profit" ? "Kost & winst cumulatief" : "Per maand"}</h2>
           </div>
           <div className="panel-actions">
-            {revenueView === "profit" ? (
+            {revenueView === "profit" ? costProfitAvailable && (
               <>
                 <span className="panel-total panel-total--invoice">{AGENCY_REVENUE_WITH_CRM_SERIES_LABEL} {formatCurrency(agencyCostProfitTotals.revenue)}</span>
                 <span className="panel-total panel-total--cost">Kost {formatCurrency(agencyCostProfitTotals.employeeCost)}</span>
@@ -606,7 +608,14 @@ export default async function PmDashboard({ searchParams, lite = false }: {
         ) : null}
 
         {revenueView === "profit" ? (
-          <RevenueCostProfitLineChart rows={dashboard.agencyCostProfitByMonth} />
+          costProfitAvailable ? (
+            <>
+              <p>Omzet en winst exclusief advertentiebudgetten en btw.</p>
+              <RevenueCostProfitLineChart rows={dashboard.agencyCostProfitByMonth} />
+            </>
+          ) : (
+            <p className="empty-state">Omzet zonder advertentiebudgetten is nog niet beschikbaar. Klik op Bijwerken om de factuurregels opnieuw te laden.</p>
+          )
         ) : (
           <RevenueLineChart rows={dashboard.revenueByMonth} crmRows={dashboard.crmRevenue.byMonth} />
         )}
@@ -1677,13 +1686,15 @@ function dashboardWithEmployeeCostDefaults(dashboard: PmDashboardData, cacheVers
   };
   const revenueByMonthRows = Array.isArray(dashboard.revenueByMonth) ? dashboard.revenueByMonth : [];
   const crmRevenueRows = monthRevenueRowsFromValue(asRecord((dashboard as JsonRecord).crmRevenue)?.byMonth);
-  const agencyRevenueByMonthRows = revenueRowsIncludingCrmRevenue(revenueByMonthRows, crmRevenueRows);
+  const revenueExcludingAdvertisingBudgetsByMonth = Array.isArray(dashboard.revenueExcludingAdvertisingBudgetsByMonth)
+    ? monthRevenueRowsFromValue(dashboard.revenueExcludingAdvertisingBudgetsByMonth)
+    : null;
+  const agencyRevenueByMonthRows = revenueRowsIncludingCrmRevenue(revenueExcludingAdvertisingBudgetsByMonth ?? [], crmRevenueRows);
   const agencyCostProfitByMonth = agencyCostProfitByMonthFromValue(
     (dashboard as JsonRecord).agencyCostProfitByMonth,
     agencyRevenueByMonthRows,
     dashboard.period,
-    employeeCost + (employeeBillabilityOverhead?.employeeCost ?? 0),
-    cacheVersion >= PM_DASHBOARD_CACHE_VERSION
+    employeeCost + (employeeBillabilityOverhead?.employeeCost ?? 0)
   );
   const taggedRevenuePerBillableHourByMonth = taggedRevenuePerBillableHourRowsFromValue(
     (dashboard as JsonRecord).taggedRevenuePerBillableHourByMonth,
@@ -1698,6 +1709,7 @@ function dashboardWithEmployeeCostDefaults(dashboard: PmDashboardData, cacheVers
     employeeBillabilityOverhead,
     employeeBillabilitySummary,
     revenueByMonth: revenueByMonthRows,
+    revenueExcludingAdvertisingBudgetsByMonth,
     agencyCostProfitByMonth,
     taggedRevenuePerBillableHourByMonth
   };
@@ -1772,8 +1784,7 @@ function agencyCostProfitByMonthFromValue(
   value: unknown,
   revenueRows: MonthRevenue[],
   period: Period,
-  fallbackTotalCost: number,
-  useCachedRevenue = true
+  fallbackTotalCost: number
 ): MonthRevenueCostProfit[] {
   const recordsByKey = new Map<string, JsonRecord>();
   if (Array.isArray(value)) {
@@ -1791,14 +1802,14 @@ function agencyCostProfitByMonthFromValue(
 
   return revenueRows.map((row) => {
     const record = recordsByKey.get(row.key);
-    const revenue = useCachedRevenue ? numberFrom(record?.revenue) ?? row.revenue : row.revenue;
+    const revenue = row.revenue;
     const employeeCost = numberFrom(record?.employeeCost) ?? fallbackCostsByMonth.get(row.key) ?? 0;
 
     return {
       ...row,
       revenue,
       employeeCost,
-      profit: useCachedRevenue ? numberFrom(record?.profit) ?? revenue - employeeCost : revenue - employeeCost
+      profit: revenue - employeeCost
     };
   });
 }
@@ -3219,6 +3230,8 @@ function buildPmDashboardData(
   let billableHours = 0;
   let hourCount = 0;
   const revenueByMonth = new Map<string, number>();
+  const revenueExcludingAdvertisingBudgets = new Map<string, number>();
+  let advertisingBudgetExclusionsAvailable = true;
   const billableHoursByMonth = new Map<string, number>();
   const invoiceLineRows = invoiceLines ?? [];
   const linesByInvoiceId = new Map<number, JsonRecord[]>();
@@ -3249,6 +3262,19 @@ function buildPmDashboardData(
       : agencyRevenueExcludingExternalCosts + agencyRevenue;
     invoiceCount += 1;
     revenueByMonth.set(revenueEntry.monthKey, (revenueByMonth.get(revenueEntry.monthKey) ?? 0) + revenueEntry.amount);
+    const revenueWithoutAdvertisingBudgets = signedGrippInvoiceRevenueExcludingAdvertisingBudgets(
+      invoice,
+      revenueEntry.amount,
+      invoiceId === null ? null : linesByInvoiceId.get(invoiceId) ?? null
+    );
+    if (revenueWithoutAdvertisingBudgets === null) {
+      advertisingBudgetExclusionsAvailable = false;
+    } else {
+      revenueExcludingAdvertisingBudgets.set(
+        revenueEntry.monthKey,
+        (revenueExcludingAdvertisingBudgets.get(revenueEntry.monthKey) ?? 0) + revenueWithoutAdvertisingBudgets
+      );
+    }
   }
 
   for (const hour of hours) {
@@ -3303,7 +3329,11 @@ function buildPmDashboardData(
     ...bucket,
     revenue: revenueByMonth.get(bucket.key) ?? 0
   }));
-  const agencyRevenueByMonthRows = revenueRowsIncludingCrmRevenue(revenueByMonthRows, crmRevenue.byMonth);
+  const revenueExcludingAdvertisingBudgetsByMonth = advertisingBudgetExclusionsAvailable ? monthBuckets.map((bucket) => ({
+    ...bucket,
+    revenue: revenueExcludingAdvertisingBudgets.get(bucket.key) ?? 0
+  })) : null;
+  const agencyRevenueByMonthRows = revenueRowsIncludingCrmRevenue(revenueExcludingAdvertisingBudgetsByMonth ?? [], crmRevenue.byMonth);
   const agencyCostProfitByMonth = agencyRevenueByMonthRows.map((row) => {
     const employeeCost = employeeCostByMonth.get(row.key) ?? 0;
 
@@ -3377,6 +3407,7 @@ function buildPmDashboardData(
     employeeBillabilityOverhead,
     billabilityByMonth,
     revenueByMonth: revenueByMonthRows,
+    revenueExcludingAdvertisingBudgetsByMonth,
     agencyCostProfitByMonth,
     revenuePerBillableHourByMonth,
     taggedRevenuePerBillableHourByMonth,

@@ -1,6 +1,54 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isGrippCreditInvoice, signedGrippAgencyInvoiceRevenueAmount, signedGrippInvoiceLineRevenueAmount, signedGrippInvoiceRevenueAmount } from "../src/grippInvoiceRevenue.js";
+import { isGrippCreditInvoice, signedGrippAgencyInvoiceRevenueAmount, signedGrippInvoiceLineRevenueAmount, signedGrippInvoiceRevenueAmount, signedGrippInvoiceRevenueExcludingAdvertisingBudgets } from "../src/grippInvoiceRevenue.js";
+
+test("profit revenue excludes advertising budgets while keeping services and other invoice revenue", () => {
+  const lines = [
+    { product: { name: "Campagne onderhoud + support" }, amount: 1, sellingprice: 1000 },
+    { product: { name: "Advertentie budgetten - Meta & Google - per kwartaal" }, amount: 1, sellingprice: 500 },
+    { product: { name: "Hosting & Domeinnaam" }, amount: 1, sellingprice: 100 },
+    { product: { name: "Drukwerk" }, amount: 1, sellingprice: 200 },
+    { product: { name: "Ledoux CRM licentie per maand" }, amount: 1, sellingprice: 299 }
+  ];
+  assert.equal(signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, 2099, lines), 1599);
+});
+
+test("profit revenue recognizes advertising credit descriptions and namespaced product names", () => {
+  for (const line of [
+    { additionalsubject: "Extra advertentietegoed" },
+    { description: "Maandelijks advertentietegoed" },
+    { "invoiceline.product": { "product.name": "AD BUDGETTEN" } },
+    { product: { name: "Media budget" } },
+    { additionalsubject: "Ad credits" }
+  ]) {
+    assert.equal(signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, 1000, [{ ...line, amount: 1, sellingprice: 200 }]), 800);
+  }
+  assert.equal(signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, 1000, [
+    { product: { name: "Campagne onderhoud + support" }, description: "Advertentiebudget wordt apart gefactureerd", amount: 1, sellingprice: 1000 }
+  ]), 1000);
+});
+
+test("profit revenue excludes discounted advertising lines once and preserves credit signs", () => {
+  const lines = [
+    { rowtype: "GROUP", additionalsubject: "Advertentiebudget", amount: 1, sellingprice: 500 },
+    { additionalsubject: "Advertentiebudget", amount: 2, sellingprice: 100, discount: 10 }
+  ];
+  const original = signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, 1000, lines);
+  const credit = signedGrippInvoiceRevenueExcludingAdvertisingBudgets({ iscreditnote: true }, 1000, lines);
+  assert.equal(original, 820);
+  assert.equal(credit, -820);
+  assert.equal(original! + credit!, 0);
+  assert.equal(signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, -1000, [
+    { additionalsubject: "Advertentiebudget", amount: -2, sellingprice: 100, discount: 10 }
+  ]), -820);
+});
+
+test("profit revenue requires complete invoice lines to exclude advertising budgets", () => {
+  assert.equal(signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, 1000, null), null);
+  assert.equal(signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, 1000, [{ product: 123, amount: 1, sellingprice: 200 }]), null);
+  assert.equal(signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, 1000, [{ additionalsubject: "Advertentiebudget" }]), null);
+  assert.equal(signedGrippInvoiceRevenueExcludingAdvertisingBudgets({}, 500, [{ additionalsubject: "Advertentiebudget", totalexclvat: 500 }]), 0);
+});
 
 test("agency revenue removes only the external cost lines from mixed invoices", () => {
   const lines = [

@@ -9,6 +9,7 @@ const AGENCY_EXTERNAL_COST_MARKERS = [
   "drukwerk", "drukkosten", "printkosten", "dibond", "doorfacturatie",
   "ledouxcrmlicentie", "creditsledouxcrm"
 ];
+const ADVERTISING_BUDGET_MARKERS = ["advertentiebudget", "advertentietegoed", "adbudget", "adsbudget", "mediabudget", "adcredit", "advertisingcredit"];
 
 export function signedGrippInvoiceRevenueAmount(invoice: GrippInvoiceRecord, amount: number) {
   if (amount < 0) {
@@ -28,6 +29,24 @@ export function signedGrippAgencyInvoiceRevenueAmount(
   if (isOfficeCenter) {
     return 0;
   }
+
+  return signedGrippInvoiceRevenueExcludingLines(invoice, amount, invoiceLines, AGENCY_EXTERNAL_COST_MARKERS);
+}
+
+export function signedGrippInvoiceRevenueExcludingAdvertisingBudgets(
+  invoice: GrippInvoiceRecord,
+  amount: number,
+  invoiceLines: GrippInvoiceRecord[] | null
+): number | null {
+  return signedGrippInvoiceRevenueExcludingLines(invoice, amount, invoiceLines, ADVERTISING_BUDGET_MARKERS);
+}
+
+function signedGrippInvoiceRevenueExcludingLines(
+  invoice: GrippInvoiceRecord,
+  amount: number,
+  invoiceLines: GrippInvoiceRecord[] | null,
+  excludedMarkers: string[]
+): number | null {
   if (invoiceLines === null) {
     return null;
   }
@@ -49,7 +68,7 @@ export function signedGrippAgencyInvoiceRevenueAmount(
     }
     const hasSpecificLabel = labels.some((label) => !["overig", "overige", "kosten"].includes(label));
     const texts = hasSpecificLabel ? labels : [...labels, ...textValuesFrom(readField(line, "description")).map(normalizeComparisonValue)];
-    if (!texts.some((text) => AGENCY_EXTERNAL_COST_MARKERS.some((marker) => text.includes(marker)))) {
+    if (!texts.some((text) => excludedMarkers.some((marker) => text.includes(marker)))) {
       continue;
     }
 
