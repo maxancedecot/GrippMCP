@@ -11,7 +11,7 @@ const localPath = z.string().min(1).max(1000).refine((value) => value.startsWith
 const pageSchema = z.object({ siteId: z.string().min(1).max(200), siteName: z.string(), path: localPath, title: z.string(), url: z.string().url() });
 const assignmentSchema = z.object({ siteId: pageSchema.shape.siteId, path: localPath, managerId: z.number().int().positive().nullable(), updatedAt: z.string().datetime() }).strict();
 const inventorySchema = z.object({ pages: z.array(pageSchema), fetchedAt: z.string().datetime() });
-const INVENTORY_KEY = "data-management:project-pages:v3";
+const INVENTORY_KEY = "data-management:project-pages:v4";
 export type ProjectPage = z.infer<typeof pageSchema>;
 export type ManagedProjectPage = ProjectPage & {
   key: string; accountManagerId: number | null; accountManagerName: string | null;
@@ -113,8 +113,8 @@ function isUtilityPage(path: string) {
 }
 
 function isProjectLandingPath(path: string) {
-  const normalized = normalizeProjectPath(path);
-  return /^\/(?:[a-z]{2}\/)?(?:home(?:-[a-z]{2,3})?|teaser(?:-[a-z]{2,3})?)?$/i.test(normalized)
+  const normalized = normalizeProjectPath(path).split("?")[0];
+  return /^\/(?:[a-z]{2}\/)?(?:(?:home|teaser)(?:-+[a-z0-9]+)*)?$/i.test(normalized)
     || /^\/(?:[a-z]{2}\/)?(?:project|projecten|aanbod|aanbod-list|realistatie-list|realisaties)\/[^/]+$/i.test(normalized)
     || /^\/home\/aanbod\/[^/]+$/i.test(normalized);
 }

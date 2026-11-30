@@ -5,6 +5,8 @@ import { getCampaignPerformance } from "../src/campaignPerformance.js";
 import { cvrOverviewRowsFromLinks } from "../src/siteAnalyticsConversions.js";
 import { readJsonCache, writeJsonCache } from "../src/jsonCache.js";
 import { isExcludedAnalyticsLink } from "../src/analyticsPageFilter.js";
+import { projectPagesFromDashboard } from "../src/projectPageManagement.js";
+import { saveProjectPageGroup, deleteProjectPageGroup } from "../src/projectPageGroupStore.js";
 import {
   deleteRegisteredSiteAnalyticsSite,
   deleteSiteAnalyticsSiteFromDashboard,
@@ -449,6 +451,32 @@ test("Brusselskaai groups language pages using unique visitors and conversion vi
     const historical = await getSiteAnalyticsDashboardData({ siteId, start: yesterday, end: yesterday });
     assert.deepEqual(groupMetrics(historical), [{ siteId, sourcePath: "/", visitors: 0, leads: 0, appointments: 0 }]);
     for (const link of current.cvrLinks) await deleteSiteAnalyticsCvrLink(link.id);
+  });
+});
+
+test("measured CRM homepages can be grouped and retain unique visitors in the account manager dashboard", async () => {
+  const siteId = `clessenaer-group-${Date.now()}`;
+  await withSiteAnalyticsEnv(siteId, "event-token", async () => {
+    const today = dashboardToday();
+    const pages = [["/", "shared"], ["/home-declessenaer-525420", "shared"],
+      ["/home-declessenaer-525420/", "first"], ["/home-declessenaer-525420", "second"]];
+    for (const [index, [path, visitor]] of pages.entries()) {
+      await recordSiteAnalyticsEvent({ site_id: siteId, event_type: "page_view", visitor_id: visitor, session_id: visitor,
+        page_view_id: `clessenaer-${index}`, page_url: `https://example.com${path}`, path, page_title: "De Clessenaer" });
+    }
+    const before = await getSiteAnalyticsDashboardData({ siteId, start: today, end: today });
+    const group = await saveProjectPageGroup({ siteId, title: "De Clessenaer", sourcePath: "/",
+      sourcePaths: ["/", "/home-declessenaer-525420"] }, { sites: before.sites, pages: projectPagesFromDashboard(before) });
+    try {
+      const current = await getSiteAnalyticsDashboardData({ siteId, start: today, end: today });
+      assert.equal(current.totals.uniqueVisitors, 3);
+      assert.equal(current.projectPageGroups?.[0].visitors, 3);
+      const result = await getCampaignPerformance(current, { env: {} });
+      assert.deepEqual(result.projects.map((project) => [project.title, project.sourcePath, project.visitors]), [["De Clessenaer", "/", 3]]);
+      assert.equal(current.projectPageGroups?.[0].pageViews, 4);
+    } finally {
+      await deleteProjectPageGroup(group.id);
+    }
   });
 });
 

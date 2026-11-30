@@ -145,3 +145,27 @@ test("homepage inventory uses its own site name instead of a stale cloned-projec
     { path: "/home---eliani", title: "Eliani | Nieuwbouw Woningen | Aalst | Te Koop" }
   ]);
 });
+
+test("grouping inventory includes measured CRM homepages with project names and numeric suffixes", () => {
+  const dashboard = {
+    sites: [{ id: "clessenaer", name: "declessenaer.be", url: "https://declessenaer.be" }],
+    cvrPageCandidates: [
+      { siteId: "clessenaer", path: "/home-declessenaer-525420", title: "TE KOOP | KNESSELARE", uniqueVisitors: 921 },
+      { siteId: "clessenaer", path: "/home-386054", title: "Oude pagina", uniqueVisitors: 0 },
+      { siteId: "clessenaer", path: "/home---clessenaer", title: "De Clessenaer" },
+      { siteId: "clessenaer", path: "/fr/teaser-clessenaer-123", title: "De Clessenaer FR" },
+      { siteId: "clessenaer", path: "/home-declessenaer-525420?p_slug=other", title: "Ander project" },
+      { siteId: "clessenaer", path: "/home-clessenaer/bedankt", title: "Bedankt" },
+      { siteId: "clessenaer", path: "/home-privacy", title: "Privacy" },
+      { siteId: "clessenaer", path: "/home-missing-999", title: "Page not found" },
+      { siteId: "clessenaer", path: "/brochure", title: "Brochure" }
+    ],
+    cvrLinks: []
+  } as unknown as SiteAnalyticsDashboardData;
+  const pages = projectPagesFromDashboard(dashboard);
+  assert.deepEqual(pages.map((page) => page.path), [
+    "/", "/fr/teaser-clessenaer-123", "/home---clessenaer", "/home-386054",
+    "/home-declessenaer-525420", "/home-declessenaer-525420?p_slug=other"
+  ]);
+  assert.equal(pages.find((page) => page.path === "/home-declessenaer-525420")?.title, "TE KOOP | KNESSELARE");
+});
