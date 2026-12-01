@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache.js";
-import { setCampaignProjectHidden } from "../../src/campaignProjectVisibility.js";
+import { setCampaignProjectHidden, setCampaignProjectInactive } from "../../src/campaignProjectVisibility.js";
 import { saveCampaignProjectTitle } from "../../src/campaignProjectTitles.js";
 
 export async function saveCampaignProjectTitleAction(siteId: string, path: string, title: string): Promise<
@@ -27,5 +27,18 @@ export async function setCampaignProjectHiddenAction(siteId: string, path: strin
     return { ok: true };
   } catch {
     return { ok: false, error: hidden ? "De rij kon niet worden verwijderd. Probeer opnieuw." : "De rij kon niet worden hersteld. Probeer opnieuw." };
+  }
+}
+
+export async function setCampaignProjectInactiveAction(siteId: string, path: string, inactive: boolean): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  try {
+    await setCampaignProjectInactive({ siteId, path }, inactive);
+    revalidatePath("/accountmanager");
+    revalidatePath("/dashboard");
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "De selectie kon niet worden opgeslagen. Probeer opnieuw." };
   }
 }

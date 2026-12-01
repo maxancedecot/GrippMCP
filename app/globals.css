@@ -2725,6 +2725,58 @@ td .inline-bar {
   font-variant-numeric: tabular-nums;
 }
 
+.campaign-project-row--inactive > th,
+.campaign-project-row--inactive > td:not(.campaign-project-inclusion-cell) {
+  filter: grayscale(1);
+  background: var(--surface-muted);
+}
+
+.campaign-project-row--inactive > th *,
+.campaign-project-row--inactive > td:not(.campaign-project-inclusion-cell) * {
+  color: var(--muted) !important;
+}
+
+.campaign-project-inclusion-toggle {
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.campaign-project-inclusion-track {
+  display: inline-flex;
+  align-items: center;
+  width: 30px;
+  height: 18px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--muted);
+}
+
+.campaign-project-inclusion-track > span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.campaign-project-inclusion-toggle[aria-checked="true"] .campaign-project-inclusion-track {
+  background: var(--green);
+}
+
+.campaign-project-inclusion-toggle[aria-checked="true"] .campaign-project-inclusion-track > span {
+  transform: translateX(12px);
+}
+
+.campaign-project-inclusion-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
 .campaign-ctr-trigger {
   cursor: help;
   text-decoration: underline dotted var(--muted);

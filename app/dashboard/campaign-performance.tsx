@@ -8,6 +8,7 @@ import { Info } from "lucide-react";
 import { hasProjectPage, summarizeFacebookProjectCampaigns, summarizeGoogleProjectCampaigns, type CampaignProjectRow, type UnmatchedProjectCampaign } from "../../src/campaignProjects.js";
 import { liveSortValue } from "../../src/tableSorting.js";
 import { CampaignProjectRowButton } from "./campaign-project-row-button.js";
+import { CampaignProjectInclusionToggle } from "./campaign-project-inclusion-toggle.js";
 import { readCampaignProjectVisibility, type CampaignProjectVisibility } from "../../src/campaignProjectVisibility.js";
 import { applyCampaignProjectTitles, readCampaignProjectTitles, type CampaignProjectTitles } from "../../src/campaignProjectTitles.js";
 import { CampaignProjectTitle } from "./campaign-project-title.js";
@@ -60,6 +61,7 @@ export function filterCampaignPerformanceViewData(base: CampaignPerformanceBaseD
     ? { ...base.metaSync, accounts: base.metaSync.accounts.filter((account) => filteredMetaAccountIds.has(account.id)) }
     : base.metaSync;
   return { ...base, rows: filteredRows, message: [base.message, visibility?.error, titles?.error].filter(Boolean).join(" "),
+    inactiveProjectKeys: [...(visibility?.inactiveKeys ?? [])],
     canRenameProjects: titles?.canSave ?? false,
     hiddenProjects: visibility?.canSave ? filtered.hiddenProjects : [], canDeleteProjects: visibility?.canSave ?? false,
     facebookLinkCtr: filtered.selectedManager ? filteredProjectLinkCtr(filtered.projects) : base.facebookLinkCtr,
@@ -79,8 +81,9 @@ export async function CampaignPerformance(props: CampaignPerformanceProps) {
   return <CampaignPerformanceView {...await loadCampaignPerformanceViewData(props)} />;
 }
 
-export function CampaignPerformanceView({ rows, message, facebookLinkCtr, projects, unmatchedCampaigns, accountManagers, metaSync, syncHref,
-  selectedManager = "", totalProjects = projects.length, hiddenProjects = [], canDeleteProjects = false, canRenameProjects = false }: {
+export function CampaignPerformanceView({ rows, message, projects, unmatchedCampaigns, accountManagers, metaSync, syncHref,
+  selectedManager = "", totalProjects = projects.length, hiddenProjects = [], canDeleteProjects = false, canRenameProjects = false,
+  inactiveProjectKeys = [] }: {
   rows: CampaignPerformanceRow[]; message: string; facebookLinkCtr: LinkCtrSummary;
   projects: CampaignProjectRow[]; unmatchedCampaigns: UnmatchedProjectCampaign[];
   accountManagers: Record<string, ManagedProjectPage>;
@@ -88,19 +91,15 @@ export function CampaignPerformanceView({ rows, message, facebookLinkCtr, projec
   managers?: [string, string][]; selectedManager?: string; totalProjects?: number;
   hiddenProjects?: CampaignProjectRow[]; canDeleteProjects?: boolean;
   canRenameProjects?: boolean;
+  inactiveProjectKeys?: string[];
 }) {
-  const projectSummary = summarizeFilteredCampaignProjects(projects);
+  const { activeProjects, projectSummary, googleSources, facebookSources, facebookLinkCtr,
+    googleComparison, facebookComparison, websiteComparison } = campaignPerformanceTotals(projects, inactiveProjectKeys);
+  const inactiveKeys = new Set(inactiveProjectKeys);
   const cvr = projectSummary.conversionRate;
-  const facebookAccounts = rows.flatMap(facebookAccountSources);
-  const googleSources = selectedManager ? projectAdSources(projects, "google") : rows.map((row) => row.google);
-  const facebookSources = selectedManager ? projectAdSources(projects, "facebook") : facebookAccounts.map((account) => account.facebook);
-  const googleComparison = campaignBenchmarkComparison(projectCtrValues(projects, "google"), GOOGLE_CTR_BENCHMARK_PERCENT);
-  const facebookComparison = campaignBenchmarkComparison(projectCtrValues(projects, "facebook"), CAMPAIGN_CTR_BENCHMARK_PERCENT);
-  const websiteComparison = campaignBenchmarkComparison(projects.map((project) => project.cvr)
-    .filter((value): value is number => value !== null), PROJECT_CVR_BENCHMARK_PERCENT);
-  const leadSummary = { connected: projectSummary.leadProjects, total: projects.length,
+  const leadSummary = { connected: projectSummary.leadProjects, total: activeProjects.length,
     count: projectSummary.leadProjects ? projectSummary.leads : null };
-  const appointmentSummary = { connected: projectSummary.appointmentProjects, total: projects.length,
+  const appointmentSummary = { connected: projectSummary.appointmentProjects, total: activeProjects.length,
     count: projectSummary.appointmentProjects ? projectSummary.appointments : null };
   const issues = rows.flatMap((row) => {
     const basic = (["google", "leads", "appointments"] as const)
@@ -127,14 +126,15 @@ export function CampaignPerformanceView({ rows, message, facebookLinkCtr, projec
           detail="Unieke contacten met ledoux en de tag afspraak, appointment of afspraak aangevraagd en een opportunity in de projectpipeline uit de gekozen periode." />
         <WebsiteCvrPanel value={percentage(cvr)} detail="CRM-leads en afspraken gedeeld door websitebezoekers van de gekoppelde projectpagina’s"
           comparison={formatBelowAverage(websiteComparison, "project", "projecten", "CVR")}
-          availability={projectSummary.measuredProjects > 0 ? `${projectSummary.measuredProjects} van ${projects.length} projectpagina’s met metingen` : "Nog geen conversiemetingen"} />
+          availability={projectSummary.measuredProjects > 0 ? `${projectSummary.measuredProjects} van ${activeProjects.length} projectpagina’s met metingen` : "Nog geen conversiemetingen"} />
       </section>
 
       <section className="panel campaign-overview" aria-labelledby="campaign-projects-title">
         <CampaignProjectTable hiddenProjects={hiddenProjects} canDeleteProjects={canDeleteProjects} info={<details className="campaign-project-info">
           <summary aria-label="Meer informatie over de projectcijfers" title="Toelichting tonen of verbergen"><Info size={20} aria-hidden="true" /></summary>
-          <div className="campaign-info-content"><p>Facebook en Google tonen per project één gewogen gemiddelde CTR, de totale spend en Live zodra minstens één campagne live is. Beweeg over een cijfer of status voor de afzonderlijke campagnes. Google CTR onder {GOOGLE_CTR_BENCHMARK_PERCENT}%, Facebook CTR onder {CAMPAIGN_CTR_BENCHMARK_PERCENT}% en project-CVR onder {PROJECT_CVR_BENCHMARK_PERCENT}% zijn rood, vanaf die grenzen groen; de kleur wordt sterker verder van de grens. CTR en spend gelden voor de gekozen periode; Live is de huidige status. Bij een campagne voor meerdere projectpagina’s gelden CTR en spend voor die pagina’s samen. Leads en afspraken komen uit de gekoppelde GoHighLevel-projectpipeline. Ontbrekende CRM-data wordt met een streepje en een melding getoond. De contacttags bepalen de telling: ledoux + brochure, ledoux + contact of ledoux + teaser is een lead; ledoux met afspraak, appointment of afspraak aangevraagd is een afspraak. Bij meerdere tags heeft afspraak voorrang. De periode gebruikt de aanmaakdatum van de opportunity in de projectpipeline, zodat een bestaand contact met een nieuwe projectaanvraag ook meetelt. Project-CVR is (leads + afspraken) gedeeld door websitebezoekers.</p></div>
+          <div className="campaign-info-content"><p>Met Meetellen schakel je een projectrij uit of opnieuw in. Uitgeschakelde rijen blijven grijs zichtbaar en tellen niet mee in spend, CTR, leads, afspraken, CVR en vergelijkingen bovenaan. Deze keuze blijft voor alle periodes gelden totdat je de rij weer inschakelt.</p><p>Facebook en Google tonen per project één gewogen gemiddelde CTR, de totale spend en Live zodra minstens één campagne live is. Beweeg over een cijfer of status voor de afzonderlijke campagnes. Google CTR onder {GOOGLE_CTR_BENCHMARK_PERCENT}%, Facebook CTR onder {CAMPAIGN_CTR_BENCHMARK_PERCENT}% en project-CVR onder {PROJECT_CVR_BENCHMARK_PERCENT}% zijn rood, vanaf die grenzen groen; de kleur wordt sterker verder van de grens. CTR en spend gelden voor de gekozen periode; Live is de huidige status. Bij een campagne voor meerdere projectpagina’s gelden CTR en spend voor die pagina’s samen. Leads en afspraken komen uit de gekoppelde GoHighLevel-projectpipeline. Ontbrekende CRM-data wordt met een streepje en een melding getoond. De contacttags bepalen de telling: ledoux + brochure, ledoux + contact of ledoux + teaser is een lead; ledoux met afspraak, appointment of afspraak aangevraagd is een afspraak. Bij meerdere tags heeft afspraak voorrang. De periode gebruikt de aanmaakdatum van de opportunity in de projectpipeline, zodat een bestaand contact met een nieuwe projectaanvraag ook meetelt. Project-CVR is (leads + afspraken) gedeeld door websitebezoekers.</p></div>
         </details>} columns={[
+          { key: "included", label: "Meetellen", sortable: false },
           { key: "title", label: "Projectpagina", text: true },
           { key: "live", label: "Facebook live" },
           { key: "googleLive", label: "Google live" },
@@ -145,6 +145,7 @@ export function CampaignPerformanceView({ rows, message, facebookLinkCtr, projec
           { key: "visitors", label: "Bezoekers" },
           { key: "leads", label: "Leads (CRM)" }, { key: "appointments", label: "Afspraken (CRM)" }, { key: "cvr", label: "Project CVR" }, { key: "actions", label: "Acties", sortable: false }
         ]} rows={projects.map((project) => {
+          const inactive = inactiveKeys.has(projectPageKey({ siteId: project.siteId, path: project.sourcePath }));
           const google = summarizeGoogleProjectCampaigns(project.googleCampaigns);
           const facebook = summarizeFacebookProjectCampaigns(project.campaigns);
           const manager = accountManagers[projectPageKey({ siteId: project.siteId, path: project.sourcePath })];
@@ -161,12 +162,16 @@ export function CampaignPerformanceView({ rows, message, facebookLinkCtr, projec
               googleLive: liveSortValue(project.googleCampaigns.map((campaign) => campaign.live)),
               visitors: project.visitors, leads: project.leads, appointments: project.appointments, cvr: project.cvr
             },
-            content: <tr key={project.key} data-project-key={project.key} data-account-manager-id={manager?.accountManagerId ?? "unassigned"}>
+            content: <tr key={project.key} className={inactive ? "campaign-project-row--inactive" : undefined}
+              data-project-key={project.key} data-account-manager-id={manager?.accountManagerId ?? "unassigned"} data-included={!inactive}>
+              <td className="campaign-project-inclusion-cell"><CampaignProjectInclusionToggle siteId={project.siteId}
+                path={project.sourcePath} title={project.title} inactive={inactive} disabled={!canDeleteProjects} /></td>
               <th scope="row"><CampaignProjectTitle siteId={project.siteId} path={project.sourcePath} title={project.title}
                 url={project.url} disabled={!canRenameProjects} />
                 {manager?.accountManagerName ? <span className="cell-muted campaign-project-manager" title={[manager.reason, manager.clientName, manager.grippProjectName].filter(Boolean).join(" · ")}>Accountmanager: {manager.accountManagerName}</span>
                   : <a className="cell-muted campaign-project-manager" href="/dashboard?tab=data-management">Accountmanager: nog toe te wijzen</a>}
                 <span className="cell-muted">{project.siteName}</span><span className="cell-muted" title={project.sourcePaths?.join("\n")}>{project.sourcePaths ? "Samengevoegde projectpagina’s" : project.sourcePath}</span>
+                {inactive ? <span className="cell-muted">Uitgeschakeld · telt niet mee</span> : null}
                 {project.crmMessage ? <span className="cell-muted">{project.crmMessage}</span> : null}</th>
               <td data-metric="status"><ProjectCampaignMetric project={project} summary={facebook} channel="facebook" metric="status" /></td>
               <td data-metric="google-status"><ProjectCampaignMetric project={project} summary={google} channel="google" metric="status" /></td>
@@ -225,6 +230,22 @@ export function CampaignPerformanceView({ rows, message, facebookLinkCtr, projec
       </details>
     </div>
   );
+}
+
+export function campaignPerformanceTotals(projects: CampaignProjectRow[], inactiveProjectKeys: string[] = []) {
+  const inactiveKeys = new Set(inactiveProjectKeys);
+  const activeProjects = projects.filter((project) => !inactiveKeys.has(projectPageKey({ siteId: project.siteId, path: project.sourcePath })));
+  return {
+    activeProjects,
+    projectSummary: summarizeFilteredCampaignProjects(activeProjects),
+    googleSources: projectAdSources(activeProjects, "google"),
+    facebookSources: projectAdSources(activeProjects, "facebook"),
+    facebookLinkCtr: filteredProjectLinkCtr(activeProjects),
+    googleComparison: campaignBenchmarkComparison(projectCtrValues(activeProjects, "google"), GOOGLE_CTR_BENCHMARK_PERCENT),
+    facebookComparison: campaignBenchmarkComparison(projectCtrValues(activeProjects, "facebook"), CAMPAIGN_CTR_BENCHMARK_PERCENT),
+    websiteComparison: campaignBenchmarkComparison(activeProjects.map((project) => project.cvr)
+      .filter((value): value is number => value !== null), PROJECT_CVR_BENCHMARK_PERCENT)
+  };
 }
 
 function ConversionSourceValue({ value, source, label }: {

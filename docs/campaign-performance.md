@@ -146,6 +146,8 @@ Advertentietotalen ontdubbelen campagnes op account + campagne-ID. Lead- en afsp
 
 ## Rij per projectpagina
 
+De kolom **Meetellen** bevat een aan/uit-schakelaar per projectrij. Uitgeschakelde rijen blijven grijs zichtbaar, met de melding dat ze niet meetellen. Google- en Facebook-spend, CTR, CRM-leads, afspraken, CVR en benchmarkvergelijkingen bovenaan worden uitsluitend uit ingeschakelde, zichtbare projectrijen berekend. Gedeelde campagnes tellen eenmaal zolang minstens één ingeschakelde projectrij ze bevat. De keuze wordt per website en canoniek projectpad opgeslagen en blijft gelden bij een andere periode, accountmanagerfilter of vernieuwde momentopname. Zet de schakelaar weer aan om opnieuw mee te tellen. Deze selectie wijzigt geen campagnes bij Google of Meta.
+
 **Performance per projectpagina** toont uitsluitend rijen met een concreet projectpad en een geldige bijbehorende HTTP(S)-URL. Een lege pagina, ontbrekende URL of los CRM-resultaat levert geen nieuwe rij op. CRM kan alleen een extra projectrij maken voor een pagina die bekend is in de websitegegevens. Bestaande projectgroepen, expliciete paginakoppelingen en geldige advertentiebestemmingen blijven beschikbaar, ook zonder bezoekers in de gekozen periode. De weergave controleert eveneens eerder opgeslagen dashboardrijen.
 
 
